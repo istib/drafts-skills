@@ -1,0 +1,54 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "drafts-skills",
+  "title": "Drafts Skills",
+  "description": "Sync local agent skills into a Drafts picker and runtime scripts.",
+  "icon": "icon.png",
+  "author": "istib",
+  "license": "MIT",
+  "platforms": [
+    "macOS"
+  ],
+  "categories": [
+    "Productivity",
+    "Developer Tools"
+  ],
+  "keywords": [
+    "drafts",
+    "skills",
+    "prompts",
+    "anthropic",
+    "sync"
+  ],
+  "commands": [
+    {
+      "name": "sync-drafts-skills",
+      "title": "Sync Drafts Skills",
+      "description": "Sync local agent skills into the Drafts picker and runtime scripts",
+      "mode": "view"
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "^1.104.12",
+    "react": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.5.0",
+    "@types/react": "^19.2.14",
+    "typescript": "^5.9.3"
+  },
+  "scripts": {
+    "build": "ray build -e dist",
+    "dev": "ray develop",
+    "publish": "npx ray publish",
+    "sync:drafts": "node scripts/sync-drafts-skills.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/istib/drafts-skills.git"
+  },
+  "homepage": "https://github.com/istib/drafts-skills",
+  "bugs": {
+    "url": "https://github.com/istib/drafts-skills/issues"
+  }
+}

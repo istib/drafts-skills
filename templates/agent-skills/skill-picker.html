@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Apply Agent Skill</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f172a;
+      --panel: rgba(15, 23, 42, 0.94);
+      --line: rgba(148, 163, 184, 0.22);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #e2e8f0;
+        --panel: rgba(255, 255, 255, 0.96);
+        --line: rgba(15, 23, 42, 0.08);
+        --text: #0f172a;
+        --muted: #475569;
+        --accent: #0284c7;
+        --accent-soft: rgba(2, 132, 199, 0.1);
+      }
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+      color: var(--text);
+      background: var(--bg);
+      padding: 16px;
+    }
+
+    .shell {
+      max-width: 680px;
+      margin: 0 auto;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 18px;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    input[type="text"] {
+      width: 100%;
+      padding: 14px 15px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: transparent;
+      color: var(--text);
+      font: inherit;
+      outline: none;
+    }
+
+    input[type="text"]:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+
+    .copy {
+      margin: 0 0 12px;
+      color: var(--muted);
+    }
+
+    .hint {
+      margin-top: 8px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .matches {
+      margin-top: 14px;
+      display: grid;
+      gap: 8px;
+      max-height: 280px;
+      overflow: auto;
+      padding-right: 2px;
+    }
+
+    .match {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 10px 12px;
+      cursor: pointer;
+      transition: border-color 120ms ease, background 120ms ease;
+    }
+
+    .match:hover,
+    .match.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .match-title {
+      font-weight: 700;
+    }
+
+    .match-meta {
+      margin-top: 4px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .free-prompt {
+      border-style: dashed;
+    }
+
+    .keyhint {
+      margin-top: 14px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    @media (max-width: 760px) {
+      body { padding: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <p class="copy">Type a skill name or a free-form prompt. Exact matches use the synced skill; anything else is sent as-is.</p>
+    <label for="query">Skill Or Prompt</label>
+    <input id="query" type="text" placeholder="summarize, translate-to-french, rewrite this more sharply..." autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" autofocus />
+    <div class="hint">If no text is selected, the action will use the whole draft.</div>
+    <div id="matches" class="matches"></div>
+    <div class="keyhint">Press Enter to choose the only remaining match, or use the free-form prompt when no skills match. Press Escape to cancel.</div>
+  </div>
+
+  <script id="skills-data" type="application/json">[[template|agent-skills/skills-index.json]]</script>
+  <script>
+    const skills = JSON.parse(document.getElementById("skills-data").textContent);
+    const input = document.getElementById("query");
+    const matchesEl = document.getElementById("matches");
+    let renderedChoices = [];
+    let highlightedIndex = 0;
+
+    const normalize = (value) => value.trim().toLowerCase();
+
+    const scoreSkill = (skill, query) => {
+      if (!query) {
+        return 1;
+      }
+
+      const normalizedQuery = normalize(query);
+      const fields = [skill.title, skill.folderName];
+      let score = 0;
+
+      for (const field of fields) {
+        const value = normalize(field);
+        if (value === normalizedQuery) {
+          score = Math.max(score, 100);
+        } else if (value.startsWith(normalizedQuery)) {
+          score = Math.max(score, 75);
+        } else if (value.includes(normalizedQuery)) {
+          score = Math.max(score, 40);
+        }
+      }
+
+      return score;
+    };
+
+    const getMatches = (query) => {
+      return skills
+        .map((skill) => ({ skill, score: scoreSkill(skill, query) }))
+        .filter((entry) => entry.score > 0)
+        .sort((a, b) => b.score - a.score || a.skill.title.localeCompare(b.skill.title))
+        .slice(0, 8)
+        .map((entry) => entry.skill);
+    };
+
+    const freePromptChoice = (query) => ({
+      type: "prompt",
+      value: query.trim(),
+      title: query.trim(),
+      meta: "Use as free-form prompt",
+    });
+
+    const skillChoice = (skill) => ({
+      type: "skill",
+      value: skill.title,
+      title: skill.title,
+      meta: skill.folderName,
+    });
+
+    const activateChoice = (choice) => {
+      if (!choice) {
+        return;
+      }
+
+      Drafts.send("agentSkillInput", choice.value);
+      Drafts.continue();
+    };
+
+    const scrollActiveChoiceIntoView = () => {
+      const active = matchesEl.querySelector(".match.active");
+      if (!active) {
+        return;
+      }
+
+      active.scrollIntoView({
+        block: "nearest",
+      });
+    };
+
+    const renderMatches = () => {
+      const query = input.value;
+      const trimmedQuery = query.trim();
+      const matches = getMatches(query).map(skillChoice);
+
+      renderedChoices = matches;
+
+      if (matches.length === 0) {
+        renderedChoices = trimmedQuery ? [freePromptChoice(query)] : [];
+      }
+
+      if (renderedChoices.length === 0) {
+        highlightedIndex = 0;
+        matchesEl.innerHTML = "";
+        return;
+      }
+
+      highlightedIndex = Math.max(0, Math.min(highlightedIndex, renderedChoices.length - 1));
+
+      matchesEl.innerHTML = renderedChoices.map((choice, index) => {
+        const classes = ["match"];
+        if (index === highlightedIndex) {
+          classes.push("active");
+        }
+        if (choice.type === "prompt") {
+          classes.push("free-prompt");
+        }
+
+        return `
+          <div class="${classes.join(" ")}" data-index="${index}">
+            <div class="match-title">${choice.title}</div>
+            <div class="match-meta">${choice.meta}</div>
+          </div>
+        `;
+      }).join("");
+
+      requestAnimationFrame(scrollActiveChoiceIntoView);
+    };
+
+    const moveHighlight = (delta) => {
+      if (renderedChoices.length === 0) {
+        return;
+      }
+
+      highlightedIndex = (highlightedIndex + delta + renderedChoices.length) % renderedChoices.length;
+      renderMatches();
+    };
+
+    input.addEventListener("input", () => {
+      highlightedIndex = 0;
+      renderMatches();
+    });
+
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        moveHighlight(1);
+        return;
+      }
+
+      if (event.key === "ArrowUp") {
+        event.preventDefault();
+        moveHighlight(-1);
+        return;
+      }
+
+      if (event.key === "Enter") {
+        event.preventDefault();
+        if (renderedChoices.length === 1) {
+          activateChoice(renderedChoices[0]);
+          return;
+        }
+
+        if (renderedChoices[highlightedIndex]) {
+          activateChoice(renderedChoices[highlightedIndex]);
+        }
+        return;
+      }
+
+      if (event.key === "Escape") {
+        event.preventDefault();
+        Drafts.cancel();
+      }
+    });
+
+    matchesEl.addEventListener("click", (event) => {
+      const card = event.target.closest(".match");
+      if (!card) {
+        return;
+      }
+
+      const index = Number(card.dataset.index);
+      const choice = renderedChoices[index];
+      if (!choice) {
+        return;
+      }
+
+      highlightedIndex = index;
+      activateChoice(choice);
+    });
+
+    const focusInput = () => {
+      input.focus({ preventScroll: true });
+      input.click();
+      input.setSelectionRange(input.value.length, input.value.length);
+    };
+
+    window.addEventListener("load", focusInput);
+    window.addEventListener("pageshow", focusInput);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) {
+        focusInput();
+      }
+    });
+
+    focusInput();
+    requestAnimationFrame(focusInput);
+    setTimeout(focusInput, 0);
+    setTimeout(focusInput, 150);
+    setTimeout(focusInput, 400);
+    renderMatches();
+  </script>
+</body>
+</html>
